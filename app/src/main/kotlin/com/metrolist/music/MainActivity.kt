@@ -1823,8 +1823,11 @@ class MainActivity : FragmentActivity() {
         // reaches the YouTube route-building code below. PairingLink accepts
         // nothing but that exact shape; anything else falls through to the
         // YouTube gate, which rejects it.
-        PairingLink.tokenFrom(uri.toString(), BuildConfig.HUB_BASE_URL)?.let { token ->
-            pairingInbox.offer(token)
+        // SARASWATI: simplify-setup task — the fragment may also carry the role the owner
+        // picked when making the link (PairingLink.Parsed.role); carried through so the join
+        // screen can skip asking "who is this phone for?" in the common case.
+        PairingLink.parse(uri.toString(), BuildConfig.HUB_BASE_URL)?.let { parsed ->
+            pairingInbox.offer(parsed.token, parsed.role)
             navController.navigate(FamilyRoutes.JOIN) { launchSingleTop = true }
             return
         }

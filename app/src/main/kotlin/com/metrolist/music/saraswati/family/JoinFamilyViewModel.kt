@@ -47,10 +47,14 @@ sealed interface JoinUiState {
     /** Nothing to join yet: the screen offers a place to paste a link. */
     data object Idle : JoinUiState
 
+    // SARASWATI: simplify-setup task — [roleHint] is the role the owner picked when making the link
+    // (see PairingLink), so the pick-role screen can skip asking and go straight to a name field in the
+    // common case. Null when the link carried none (an older link, or a bare pasted token).
     data class Ready(
         val token: String,
+        val roleHint: DeviceRole? = null,
     ) : JoinUiState {
-        override fun toString(): String = "Ready(token=<redacted>)"
+        override fun toString(): String = "Ready(token=<redacted>, roleHint=$roleHint)"
     }
 
     data object Claiming : JoinUiState
@@ -140,8 +144,8 @@ class JoinFamilyViewModel
                     return@launch
                 }
                 inbox.take()?.let {
-                    token = it
-                    _state.value = JoinUiState.Ready(it)
+                    token = it.token
+                    _state.value = JoinUiState.Ready(it.token, it.role)
                 }
             }
         }
@@ -178,13 +182,13 @@ class JoinFamilyViewModel
 
         /** A pasted link, a shared message containing one, or a bare token. */
         fun submitInput(text: String) {
-            val found = PairingLink.tokenFromInput(text, config.baseUrl)
+            val found = PairingLink.parseInput(text, config.baseUrl)
             if (found == null) {
                 _state.value = JoinUiState.Failed(FamilyError.INVALID_INPUT)
                 return
             }
-            token = found
-            _state.value = JoinUiState.Ready(found)
+            token = found.token
+            _state.value = JoinUiState.Ready(found.token, found.role)
         }
 
         fun claim(

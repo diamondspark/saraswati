@@ -7,6 +7,10 @@
 // for the join screen to pick it up. In memory only, and handed over once:
 // the token never goes into a navigation route, where it would sit in the
 // back stack and the saved instance state.
+//
+// Simplify-setup task: also carries the role the owner embedded in the
+// link's fragment (see PairingLink), so a link tapped before the join screen
+// has even opened does not lose that hint.
 package com.metrolist.music.saraswati.family
 
 import javax.inject.Inject
@@ -16,15 +20,18 @@ import javax.inject.Singleton
 class PairingInbox
     @Inject
     constructor() {
-        @Volatile private var token: String? = null
+        @Volatile private var pending: PairingLink.Parsed? = null
 
-        fun offer(validToken: String) {
-            token = validToken
+        fun offer(
+            validToken: String,
+            role: DeviceRole? = null,
+        ) {
+            pending = PairingLink.Parsed(validToken, role)
         }
 
-        fun take(): String? {
-            val taken = token
-            token = null
+        fun take(): PairingLink.Parsed? {
+            val taken = pending
+            pending = null
             return taken
         }
     }

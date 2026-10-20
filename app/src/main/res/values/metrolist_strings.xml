@@ -972,6 +972,7 @@
     <string name="family_pairing_create">New pairing link</string>
     <string name="family_pairing_creating">Making a link…</string>
     <string name="family_pairing_ready">Valid for 15 minutes, for one phone. Nothing happens until you approve that phone below.</string>
+    <string name="family_pairing_role_label">Who is this phone for?</string>
     <string name="family_pairing_qr_desc">QR code for the pairing link</string>
     <string name="family_pairing_share_message">Join our family music app: %1$s</string>
     <string name="family_pairing_copied">Link copied</string>
@@ -1012,6 +1013,8 @@
     <string name="family_join_name_label">Name this phone</string>
     <string name="family_join_name_hint">The owner sees this name when approving.</string>
     <string name="family_join_who">Who is this phone for?</string>
+    <string name="family_join_role_preset">This phone is set up for: %1$s</string>
+    <string name="family_join_role_change">Not right? Choose a different role</string>
     <string name="family_join_send">Send request</string>
     <string name="family_join_sending">Sending…</string>
     <string name="family_join_waiting_title">Request sent</string>

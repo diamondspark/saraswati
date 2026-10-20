@@ -67,6 +67,14 @@ class FamilyViewModelTest {
     }
 
     @Test
+    fun `startPairing with a role embeds it in the link, for the owner's own setup screen`() {
+        vm.startPairing(DeviceRole.GRANDPARENT)
+
+        val state = vm.pairingState.value as PairingUiState.Ready
+        assertEquals("$TEST_HUB_URL/pair#$TEST_TOKEN.g", state.link)
+    }
+
+    @Test
     fun `startPairing without the admin key never calls the hub`() {
         store.admin = null
 

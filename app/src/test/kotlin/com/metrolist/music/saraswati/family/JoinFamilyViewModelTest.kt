@@ -95,6 +95,47 @@ class JoinFamilyViewModelTest {
         assertEquals(JoinUiState.Ready(TEST_TOKEN), vm.state.value)
     }
 
+    // ---- role hint (simplify-setup task) ---------------------------------
+
+    @Test
+    fun `a link carrying a role hint surfaces it so the pick-role screen can skip asking`() {
+        vm.submitInput("$TEST_HUB_URL/pair#$TEST_TOKEN.g")
+        assertEquals(JoinUiState.Ready(TEST_TOKEN, DeviceRole.GRANDPARENT), vm.state.value)
+
+        vm = newVm()
+        vm.submitInput("$TEST_HUB_URL/pair#$TEST_TOKEN.a")
+        assertEquals(JoinUiState.Ready(TEST_TOKEN, DeviceRole.ADULT), vm.state.value)
+    }
+
+    @Test
+    fun `a link with no role hint, or a bare token, carries none`() {
+        vm.submitInput(link)
+        assertEquals(JoinUiState.Ready(TEST_TOKEN, null), vm.state.value)
+
+        vm = newVm()
+        vm.submitInput(TEST_TOKEN)
+        assertEquals(JoinUiState.Ready(TEST_TOKEN, null), vm.state.value)
+    }
+
+    @Test
+    fun `a link that arrived as a deep link also carries its role hint through the inbox`() {
+        inbox.offer(TEST_TOKEN, DeviceRole.GRANDPARENT)
+
+        vm.start()
+
+        assertEquals(JoinUiState.Ready(TEST_TOKEN, DeviceRole.GRANDPARENT), vm.state.value)
+    }
+
+    @Test
+    fun `the role hint never overrides the role the hub is actually sent`() {
+        // The hint only pre-fills the screen; whatever role is passed to claim() is what is sent.
+        vm.submitInput("$TEST_HUB_URL/pair#$TEST_TOKEN.g")
+
+        vm.claim("Papa's Samsung", DeviceRole.ADULT)
+
+        assertEquals(listOf("claimPairing($TEST_TOKEN,Papa's Samsung,adult)"), hub.callsTo("claimPairing"))
+    }
+
     @Test
     fun `pasted text that is not this family's pairing link is refused`() {
         vm.submitInput("https://evil.example.com/pair#$TEST_TOKEN")

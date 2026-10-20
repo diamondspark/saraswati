@@ -221,6 +221,12 @@ class UpdateActivity : Activity() {
                 checkpoint = UiState.TurnPermissionOff(version = null)
                 displayed = checkpoint
                 render(displayed)
+                // SARASWATI: simplify-setup task — this is a fresh entry into TurnPermissionOff too
+                // (recovered after a crash, not reached through dispatch()'s own autoEffectFor call),
+                // so it gets the same automatic nudge to Settings when the permission is still on.
+                if (packageManager.canRequestPackageInstalls()) {
+                    mainHandler.post { openInstallPermissionSettings() }
+                }
                 dispatch(Event.PermissionChecked(canInstall = packageManager.canRequestPackageInstalls()))
             }
         }
@@ -244,6 +250,16 @@ class UpdateActivity : Activity() {
         }
 
         render(displayed)
+
+        // SARASWATI: simplify-setup task — posted, not run inline: by the time this runs, the
+        // outer dispatch() above has already finished assigning checkpoint/displayed and
+        // rendering, so a StartInstall effect's own recursive dispatch() call cannot race it.
+        // See UpdateFlow.kt's autoEffectFor doc comment for why this cannot loop.
+        when (autoEffectFor(source, next)) {
+            AutoEffect.OpenInstallPermissionSettings -> mainHandler.post { openInstallPermissionSettings() }
+            AutoEffect.StartInstall -> mainHandler.post { dispatch(Event.UserTappedUpdate) }
+            null -> Unit
+        }
 
         if (!updatingSelf && (next is UiState.UpToDate || next is UiState.AlreadyAhead || next is UiState.Done)) {
             lastFetchedManifest?.let(::maybeStartSelfUpdateCheck)

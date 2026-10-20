@@ -284,4 +284,73 @@ class UpdateFlowTest {
             decideOnNewIntent(UiState.Checking, UiState.Checking, isInstallAttemptPending = true),
         )
     }
+
+    // ---- autoEffectFor (simplify-setup task) ----------------------------
+    //
+    // The permission switch itself can only ever be flipped by the person
+    // (Android has no API for that), but UpdateActivity should get them to
+    // the right Settings screen, and resume the install once permission is
+    // granted, with no extra tap of its own. autoEffectFor is the pure
+    // decision of exactly when that happens.
+
+    @Test
+    fun `entering NeedsInstallPermission for the first time opens Settings`() {
+        val m = manifest()
+        assertEquals(
+            AutoEffect.OpenInstallPermissionSettings,
+            autoEffectFor(UiState.UpdateReady(m), UiState.NeedsInstallPermission(m)),
+        )
+    }
+
+    @Test
+    fun `staying in NeedsInstallPermission does not reopen Settings`() {
+        val m = manifest()
+        val state = UiState.NeedsInstallPermission(m)
+        assertEquals(null, autoEffectFor(state, state))
+    }
+
+    @Test
+    fun `permission granted from NeedsInstallPermission starts the install at once`() {
+        val m = manifest()
+        assertEquals(
+            AutoEffect.StartInstall,
+            autoEffectFor(UiState.NeedsInstallPermission(m), UiState.ReadyToInstall(m)),
+        )
+    }
+
+    @Test
+    fun `reaching ReadyToInstall any other way does not auto-install`() {
+        val m = manifest()
+        // The ordinary first-time path: download finished with permission already on. The person
+        // still gets to decide when to tap Install.
+        assertEquals(null, autoEffectFor(UiState.UpdateReady(m), UiState.ReadyToInstall(m)))
+    }
+
+    @Test
+    fun `entering TurnPermissionOff for the first time opens Settings`() {
+        val m = manifest()
+        assertEquals(
+            AutoEffect.OpenInstallPermissionSettings,
+            autoEffectFor(UiState.ReadyToInstall(m), UiState.TurnPermissionOff("1.42")),
+        )
+        assertEquals(
+            AutoEffect.OpenInstallPermissionSettings,
+            autoEffectFor(UiState.ReadyToInstall(m), UiState.TurnPermissionOff(null)),
+        )
+    }
+
+    @Test
+    fun `staying in TurnPermissionOff does not reopen Settings`() {
+        val state = UiState.TurnPermissionOff("1.42")
+        assertEquals(null, autoEffectFor(state, state))
+    }
+
+    @Test
+    fun `leaving TurnPermissionOff for Done or Error triggers nothing`() {
+        assertEquals(null, autoEffectFor(UiState.TurnPermissionOff("1.42"), UiState.Done("1.42")))
+        assertEquals(
+            null,
+            autoEffectFor(UiState.TurnPermissionOff(null), UiState.Error("Install didn't finish. You can try again.", canRetry = true)),
+        )
+    }
 }

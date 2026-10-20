@@ -25,15 +25,18 @@ class FamilyScreensSourceTest {
 
     private val familyDir = "src/main/kotlin/com/metrolist/music/saraswati/family"
 
-    // The only places rememberSaveable may appear, by exact line text: a phone's display name and
-    // the role card picked. Neither is a credential. (The import is what makes them compile.)
+    // The only places rememberSaveable may appear, by exact line text: a phone's display name, the
+    // role card picked (now seeded from the link's role hint, simplify-setup task, rather than
+    // always starting null), and whether the role picker is showing or collapsed behind the
+    // preset. None of the three is a credential. (The import is what makes them compile.)
     private val allowedLines =
         mapOf(
             "JoinFamilyScreen.kt" to
                 setOf(
                     "import androidx.compose.runtime.saveable.rememberSaveable",
                     "var name by rememberSaveable { mutableStateOf(Build.MODEL.orEmpty()) }",
-                    "var role by rememberSaveable { mutableStateOf<DeviceRole?>(null) }",
+                    "var role by rememberSaveable { mutableStateOf(roleHint) }",
+                    "var showPicker by rememberSaveable { mutableStateOf(roleHint == null) }",
                 ),
             // SARASWATI: Phase 6 fix (DEF-M13) — the family member whose shared list is open in the recap. A display
             // name chosen by tapping, not a credential.
@@ -156,14 +159,15 @@ class FamilyScreensSourceTest {
     }
 
     @Test
-    fun `the scan leaves the two allowed declarations, comments and nothing else`() {
+    fun `the scan leaves the three allowed declarations, comments and nothing else`() {
         val clean =
             mapOf(
                 "JoinFamilyScreen.kt" to
                     """
                     import androidx.compose.runtime.saveable.rememberSaveable
                         var name by rememberSaveable { mutableStateOf(Build.MODEL.orEmpty()) }
-                        var role by rememberSaveable { mutableStateOf<DeviceRole?>(null) }
+                        var role by rememberSaveable { mutableStateOf(roleHint) }
+                        var showPicker by rememberSaveable { mutableStateOf(roleHint == null) }
                     // never rememberSaveable for the token
                      * a doc line about rememberSaveable
                     """.trimIndent(),

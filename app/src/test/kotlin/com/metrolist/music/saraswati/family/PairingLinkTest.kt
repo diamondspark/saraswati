@@ -133,6 +133,48 @@ class PairingLinkTest {
         assertNull(PairingLink.tokenFromInput("See https://evil.example.com/pair#$token and $hub/pair", hub))
     }
 
+    // ---- role hint (simplify-setup task) ---------------------------------
+
+    @Test
+    fun `build embeds the role as a short suffix on the fragment`() {
+        assertEquals("$hub/pair#$token.a", PairingLink.build(hub, token, DeviceRole.ADULT))
+        assertEquals("$hub/pair#$token.g", PairingLink.build(hub, token, DeviceRole.GRANDPARENT))
+        assertEquals("$hub/pair#$token", PairingLink.build(hub, token, role = null))
+        assertEquals("$hub/pair#$token", PairingLink.build(hub, token))
+    }
+
+    @Test
+    fun `parse decodes the role a link carried, or null for a plain link`() {
+        assertEquals(PairingLink.Parsed(token, DeviceRole.ADULT), PairingLink.parse("$hub/pair#$token.a", hub))
+        assertEquals(PairingLink.Parsed(token, DeviceRole.GRANDPARENT), PairingLink.parse("$hub/pair#$token.g", hub))
+        assertEquals(PairingLink.Parsed(token, null), PairingLink.parse("$hub/pair#$token", hub))
+    }
+
+    @Test
+    fun `a role-carrying link still parses back to its token through tokenFrom`() {
+        assertEquals(token, PairingLink.tokenFrom("$hub/pair#$token.g", hub))
+    }
+
+    @Test
+    fun `a build-and-parse round trip keeps the role`() {
+        val link = PairingLink.build(hub, token, DeviceRole.GRANDPARENT)!!
+        assertEquals(DeviceRole.GRANDPARENT, PairingLink.parse(link, hub)?.role)
+    }
+
+    @Test
+    fun `an unrecognised or malformed role suffix is rejected, not ignored`() {
+        listOf(".x", ".A", ".G", ".ga", ".").forEach { suffix ->
+            assertNull(suffix, PairingLink.parse("$hub/pair#$token$suffix", hub))
+        }
+    }
+
+    @Test
+    fun `parseInput decodes the role from a shared link the same way, and never from a bare token`() {
+        assertEquals(DeviceRole.GRANDPARENT, PairingLink.parseInput("$hub/pair#$token.g", hub)?.role)
+        assertEquals(null, PairingLink.parseInput(token, hub)?.role)
+        assertEquals(token, PairingLink.parseInput(token, hub)?.token)
+    }
+
     @Test
     fun `token validity is exactly lowercase hex of 32 to 128 characters`() {
         assertTrue(PairingLink.isValidToken(token))

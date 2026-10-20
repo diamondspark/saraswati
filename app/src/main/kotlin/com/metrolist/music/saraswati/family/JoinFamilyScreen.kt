@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -114,6 +115,10 @@ fun JoinFamilyScreen(
                     PickRole(
                         error = (current as? JoinUiState.Failed)?.error,
                         busy = current is JoinUiState.Claiming,
+                        // SARASWATI: simplify-setup task — only present on the very first composition
+                        // that reaches this branch (Ready); PickRole's own rememberSaveable then keeps
+                        // it through Claiming and a retry, the same way it already keeps the typed name.
+                        roleHint = (current as? JoinUiState.Ready)?.roleHint,
                         onSend = viewModel::claim,
                     )
                 current is JoinUiState.Failed -> PasteLink(error = current.error, onSubmit = viewModel::submitInput)
@@ -194,14 +199,20 @@ private fun clipboardText(context: Context): String? {
         ?.toString()
 }
 
+// SARASWATI: simplify-setup task — when the link already carries [roleHint] (the owner picked
+// it before sharing the link, see PairingLink), the two role cards are skipped: the phone just
+// shows which role was picked, with a small way to correct it if the owner got it wrong, instead
+// of making every family member answer "who is this phone for?" by hand.
 @Composable
 private fun PickRole(
     error: FamilyError?,
     busy: Boolean,
+    roleHint: DeviceRole?,
     onSend: (name: String, role: DeviceRole) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(Build.MODEL.orEmpty()) }
-    var role by rememberSaveable { mutableStateOf<DeviceRole?>(null) }
+    var role by rememberSaveable { mutableStateOf(roleHint) }
+    var showPicker by rememberSaveable { mutableStateOf(roleHint == null) }
 
     Text(stringResource(R.string.family_join_who), style = MaterialTheme.typography.headlineSmall)
     error?.let { FamilyErrorBanner(it) }
@@ -215,21 +226,25 @@ private fun PickRole(
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
         modifier = Modifier.fillMaxWidth(),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.selectableGroup()) {
-        RoleCard(
-            title = stringResource(R.string.family_role_adult),
-            description = stringResource(R.string.family_role_adult_desc),
-            selected = role == DeviceRole.ADULT,
-            enabled = !busy,
-            onClick = { role = DeviceRole.ADULT },
-        )
-        RoleCard(
-            title = stringResource(R.string.family_role_grandparent_hindi),
-            description = stringResource(R.string.family_role_grandparent) + ": " + stringResource(R.string.family_role_grandparent_desc),
-            selected = role == DeviceRole.GRANDPARENT,
-            enabled = !busy,
-            onClick = { role = DeviceRole.GRANDPARENT },
-        )
+    if (showPicker) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.selectableGroup()) {
+            RoleCard(
+                title = stringResource(R.string.family_role_adult),
+                description = stringResource(R.string.family_role_adult_desc),
+                selected = role == DeviceRole.ADULT,
+                enabled = !busy,
+                onClick = { role = DeviceRole.ADULT },
+            )
+            RoleCard(
+                title = stringResource(R.string.family_role_grandparent_hindi),
+                description = stringResource(R.string.family_role_grandparent) + ": " + stringResource(R.string.family_role_grandparent_desc),
+                selected = role == DeviceRole.GRANDPARENT,
+                enabled = !busy,
+                onClick = { role = DeviceRole.GRANDPARENT },
+            )
+        }
+    } else {
+        role?.let { RolePreset(role = it, enabled = !busy, onChange = { showPicker = true }) }
     }
     Button(
         onClick = { role?.let { onSend(name, it) } },
@@ -237,6 +252,34 @@ private fun PickRole(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(stringResource(if (busy) R.string.family_join_sending else R.string.family_join_send))
+    }
+}
+
+/** The role the owner's link already picked, with a way out if it is wrong for this phone. */
+@Composable
+private fun RolePreset(
+    role: DeviceRole,
+    enabled: Boolean,
+    onChange: () -> Unit,
+) {
+    val label =
+        if (role == DeviceRole.GRANDPARENT) {
+            stringResource(R.string.family_role_grandparent_hindi)
+        } else {
+            stringResource(R.string.family_role_adult)
+        }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.family_join_role_preset, label), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onChange, enabled = enabled) {
+                Text(stringResource(R.string.family_join_role_change))
+            }
+        }
     }
 }
 

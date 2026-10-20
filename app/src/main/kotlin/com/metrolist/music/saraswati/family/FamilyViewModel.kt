@@ -249,7 +249,13 @@ class FamilyViewModel
             _error.value = null
         }
 
-        fun startPairing() {
+        // SARASWATI: simplify-setup task — [role] is embedded in the link's fragment (see
+        // PairingLink.build) so the family member is never asked to pick it themselves, and a
+        // grandparent's phone never needs switching afterward. Null (the default, kept so every
+        // existing call site and test still compiles) builds a link with no role hint, exactly as
+        // before. It is convenience only: claimPairing still carries the phone's own chosen role,
+        // which is what the hub actually trusts.
+        fun startPairing(role: DeviceRole? = null) {
             viewModelScope.launch {
                 _pairingState.value = PairingUiState.Creating
                 val key = adminKey()
@@ -260,7 +266,7 @@ class FamilyViewModel
                 _pairingState.value =
                     hub.createPairing(key).fold(
                         onSuccess = { created ->
-                            val link = PairingLink.build(config.baseUrl, created.token)
+                            val link = PairingLink.build(config.baseUrl, created.token, role)
                             if (link == null) {
                                 PairingUiState.Error(FamilyError.UNKNOWN)
                             } else {

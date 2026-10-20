@@ -274,6 +274,47 @@ Metrolist already gives us a Media3 `MediaLibraryService` with a browse tree, `o
 
 ## Remote setup (for far-away family)
 
+**Revised** (simplify-setup task, 2026-10-20): collapsed to 3 steps on each side. The owner
+picks the phone's role (Adult/Grandparent) *before* making the link, embedding it in the
+link's fragment (`PairingLink.build(..., role)`), so the family member is never asked and the
+owner never switches a grandparent's phone afterward. The setup guide is one page
+(`docs/setup-guide/index.html`) that detects Pixel/Samsung/Xiaomi from the browser's user
+agent instead of three separate pages, and Saraswati Updates auto-advances through the
+install-permission detour (opens the exact Settings screen the moment it's needed, and
+resumes the install itself the moment permission is granted) instead of waiting for a tap at
+each stage. See `docs/setup-guide/index.html`'s header paragraph and `UpdateFlow.kt`'s
+`autoEffectFor` for the mechanics, and the branch's commit for the full design note.
+
+**Owner, 3 steps:**
+1. **Invite:** in Manage Family, pick the phone's role, then make and share the one link/QR.
+2. **Approve:** compare the 4-character code and tap Approve when the request appears.
+3. **Confirm:** check the health view shows the new phone online. Nothing else to do — the role
+   was already set in step 1.
+
+**Family member, 3 steps (the third is optional):**
+1. **Install:** open the owner's link; if Saraswati is not installed yet, this is a single
+   guided page (brand auto-detected) that installs Saraswati Updates, then Saraswati, as one run.
+2. **Pair and sign in:** open the same link again; it opens straight to Join with the role
+   already filled in. Name the phone, send the request, say the code, then sign into YouTube.
+3. **Car and Google check, only if they apply:** Android Auto's "Unknown sources" and/or a
+   Google developer-verification link the owner sends, for drivers and devices Google flags.
+
+**Genuine platform floors that remain** (not a miscount — see the branch's report for detail):
+the Settings switches themselves (install-unknown-apps, Auto Blocker, Xiaomi battery/autostart,
+Android Auto's "Unknown sources") can only be flipped by the person; Saraswati can navigate to
+the exact screen automatically but not flip the switch. Google developer verification is an
+external Google-controlled flow with no deep link Saraswati can offer. Camera permission is
+never requested (security rule), so a QR code is always scanned with the phone's own camera
+app, not inside Saraswati — unchanged from before. The pairing token's 15-minute hub-side TTL
+is unchanged in this pass; a single link usable at any later time (not just live, during the
+call) would need that extended or a two-phase token, which is a security/convenience tradeoff
+for the owner to make, not one made unilaterally here.
+
+**Superseded design** (kept for history): the owner used to send two private messages (the
+setup guide and, later, the pairing link) and the family member worked through five numbered
+steps across four separate guide pages, picking a role themselves and having a grandparent's
+phone switched over afterward in Manage Family.
+
 1. **You send two private messages:** the setup link (a GitHub Pages guide with steps for Pixel, Samsung and Xiaomi) and the family pairing link. Help them over a video call.
 2. **Install the updater:**
    - Samsung: turn Auto Blocker off temporarily.

@@ -58,6 +58,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,6 +91,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -336,7 +338,7 @@ private fun OwnerContent(viewModel: FamilyViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            PairingSection(pairing = pairing, onCreate = viewModel::startPairing)
+            PairingSection(pairing = pairing, onCreate = { role -> viewModel.startPairing(role) })
         }
 
         SectionCard {
@@ -653,11 +655,17 @@ private fun ConfirmDialog(
 
 // --- Pairing ----------------------------------------------------------
 
+// SARASWATI: simplify-setup task — the owner now picks the role here, before
+// making the link, instead of after approving the phone (the old "switch to
+// grandparent" step in Manage Family). The link itself carries the pick (see
+// PairingLink.build), so the family member is never asked either.
 @Composable
 private fun PairingSection(
     pairing: PairingUiState,
-    onCreate: () -> Unit,
+    onCreate: (DeviceRole) -> Unit,
 ) {
+    var role by remember { mutableStateOf(DeviceRole.ADULT) }
+
     when (pairing) {
         is PairingUiState.Creating ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -667,15 +675,53 @@ private fun PairingSection(
 
         is PairingUiState.Ready -> {
             PairingReady(link = pairing.link)
-            OutlinedButton(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { onCreate(role) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.family_pairing_create))
             }
         }
 
         else -> {
             (pairing as? PairingUiState.Error)?.let { FamilyErrorBanner(it.error) }
-            Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
+            RolePicker(selectedRole = role, onSelect = { role = it })
+            Button(onClick = { onCreate(role) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.family_pairing_create))
+            }
+        }
+    }
+}
+
+/** Adult/Grandparent, picked once, before the link exists — see [PairingSection]'s header comment. */
+@Composable
+private fun RolePicker(
+    selectedRole: DeviceRole,
+    onSelect: (DeviceRole) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.family_pairing_role_label), style = MaterialTheme.typography.labelLarge)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+        ) {
+            DeviceRole.entries.forEach { option ->
+                val label =
+                    if (option == DeviceRole.GRANDPARENT) {
+                        stringResource(R.string.family_role_grandparent_hindi)
+                    } else {
+                        stringResource(R.string.family_role_adult)
+                    }
+                val isSelected = option == selectedRole
+                OutlinedButton(
+                    onClick = { onSelect(option) },
+                    modifier = Modifier.weight(1f).semantics { selected = isSelected },
+                    colors =
+                        if (isSelected) {
+                            ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                        } else {
+                            ButtonDefaults.outlinedButtonColors()
+                        },
+                ) {
+                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

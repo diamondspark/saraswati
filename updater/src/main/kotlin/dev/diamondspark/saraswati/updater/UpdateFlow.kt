@@ -164,6 +164,44 @@ fun reduce(state: UiState, event: Event, canInstallNow: Boolean): UiState {
     }
 }
 
+// SARASWATI: simplify-setup task — the "turn the permission on, install, turn
+// it back off" dance used to be four separate taps (Allow installing once →
+// flip the Settings switch → come back and tap Install → tap Open settings
+// after the install finishes → flip the switch off again). The switch itself
+// can never be flipped by anything but the person (Android gives no API for
+// that, by design), but navigating TO the right Settings screen, and
+// resuming the install the moment permission is granted, can be automatic.
+// [autoEffectFor] is the pure decision of when to do that: it only fires on
+// the dispatch that first enters the named state, never on every dispatch
+// that merely stays there (checked below against [source], not [state]), so
+// it cannot loop. UpdateActivity posts the actual Android side effect
+// (openInstallPermissionSettings / a recursive dispatch) to its main-thread
+// handler rather than running it inline, so this never changes what
+// [reduce] itself returns.
+enum class AutoEffect {
+    /** The download just finished and the install permission is off: open its Settings screen
+     * right away instead of waiting for a tap on "Allow installing (one time)". */
+    OpenInstallPermissionSettings,
+
+    /** The install permission was just confirmed on, with nothing else left to decide: start the
+     * install at once instead of waiting for a second tap on "Install". */
+    StartInstall,
+}
+
+fun autoEffectFor(
+    source: UiState,
+    next: UiState,
+): AutoEffect? =
+    when {
+        next is UiState.NeedsInstallPermission && source !is UiState.NeedsInstallPermission ->
+            AutoEffect.OpenInstallPermissionSettings
+        next is UiState.ReadyToInstall && source is UiState.NeedsInstallPermission ->
+            AutoEffect.StartInstall
+        next is UiState.TurnPermissionOff && source !is UiState.TurnPermissionOff ->
+            AutoEffect.OpenInstallPermissionSettings
+        else -> null
+    }
+
 /** What UpdateActivity does when a new Intent reaches its already-running instance. */
 enum class NewIntentAction {
     /** Start over from [UiState.Checking], exactly like a fresh launch with that Intent. */
