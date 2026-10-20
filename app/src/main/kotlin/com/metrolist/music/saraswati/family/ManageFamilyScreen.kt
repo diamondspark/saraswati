@@ -78,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -659,12 +660,19 @@ private fun ConfirmDialog(
 // making the link, instead of after approving the phone (the old "switch to
 // grandparent" step in Manage Family). The link itself carries the pick (see
 // PairingLink.build), so the family member is never asked either.
+//
+// SARASWATI: review fix — rememberSaveable, not plain remember: a rotation or
+// process death on this screen must not silently reset the pick back to
+// Adult. (Not a security hole on its own — the owner still reviews the
+// actual role the claim carries on the roster before approving — but a
+// silent reset here would undercut the whole point of picking the role
+// before the link exists.)
 @Composable
 private fun PairingSection(
     pairing: PairingUiState,
     onCreate: (DeviceRole) -> Unit,
 ) {
-    var role by remember { mutableStateOf(DeviceRole.ADULT) }
+    var role by rememberSaveable { mutableStateOf(DeviceRole.ADULT) }
 
     when (pairing) {
         is PairingUiState.Creating ->

@@ -45,6 +45,15 @@ class FamilyScreensSourceTest {
                     "import androidx.compose.runtime.saveable.rememberSaveable",
                     "var selected by rememberSaveable { mutableStateOf<String?>(null) }",
                 ),
+            // SARASWATI: review fix (simplify-setup task) — the role the owner picks before making the
+            // pairing link. Plain remember silently reset this back to Adult across a rotation or
+            // process death, with nothing on screen to say so; rememberSaveable keeps the owner's actual
+            // pick. Not a credential (an enum of two values, visible on screen either way).
+            "ManageFamilyScreen.kt" to
+                setOf(
+                    "import androidx.compose.runtime.saveable.rememberSaveable",
+                    "var role by rememberSaveable { mutableStateOf(DeviceRole.ADULT) }",
+                ),
         )
 
     /**
@@ -121,12 +130,20 @@ class FamilyScreensSourceTest {
         assertTrue("keys are paths below the package, with forward slashes", keys.none { '\\' in it })
     }
 
+    // SARASWATI: review fix (simplify-setup task) — widened from JoinFamilyScreen.kt alone to every
+    // file in the allow list, so a change like ManageFamilyScreen.kt's role pick silently losing its
+    // rememberSaveable (reverting to plain remember, which would reset the owner's pick across a
+    // rotation with nothing on screen to say so) is caught here too, not just the one file this test
+    // used to single out.
     @Test
     fun `the allowed rememberSaveable lines are still there, so the allow list cannot go stale`() {
-        val join = familySources().getValue("JoinFamilyScreen.kt").lines().map { it.trim() }
+        val sources = familySources()
 
-        for (line in allowedLines.getValue("JoinFamilyScreen.kt")) {
-            assertTrue("allowed line no longer in JoinFamilyScreen.kt: $line", line in join)
+        allowedLines.forEach { (file, lines) ->
+            val actual = sources.getValue(file).lines().map { it.trim() }
+            lines.forEach { line ->
+                assertTrue("allowed line no longer in $file: $line", line in actual)
+            }
         }
     }
 
