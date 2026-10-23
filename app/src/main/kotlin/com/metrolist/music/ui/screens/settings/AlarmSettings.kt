@@ -53,14 +53,21 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.R
+import com.metrolist.music.constants.LocalFilesEnabledKey
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.playback.alarm.MusicAlarmEntry
 import com.metrolist.music.playback.alarm.MusicAlarmScheduler
 import com.metrolist.music.playback.alarm.MusicAlarmStore
+import com.metrolist.music.saraswati.localmedia.LocalFiles
+import com.metrolist.music.saraswati.localmedia.localAccess
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
+import com.metrolist.music.utils.dataStore
+import com.metrolist.music.utils.get
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,7 +83,22 @@ fun AlarmSettingsSection(showTitle: Boolean = true) {
     val locale = LocalLocale.current.platformLocale
     val database = LocalDatabase.current
     val scope = rememberCoroutineScope()
-    val playlists by database.playlistsByNameAsc().collectAsStateWithLifecycle(initialValue = emptyList())
+    // SARASWATI: fix wave P5a C2 follow-up — the alarm playlist picker shows playlist.songCount
+    // below, which must drop hidden local songs the same way every other songCount surface does.
+    val localFilesEnabledFlow =
+        remember(context) {
+            context.dataStore.data
+                .map { LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)) }
+                .distinctUntilChanged()
+        }
+    val initialLocalFilesEnabled =
+        remember(context) { LocalFiles.enabled(context.dataStore[LocalFilesEnabledKey], localAccess(context)) }
+    val localFilesEnabled by localFilesEnabledFlow.collectAsStateWithLifecycle(
+        initialValue = initialLocalFilesEnabled,
+    )
+    val playlists by remember(localFilesEnabled) {
+        database.playlistsByNameAsc(localFilesEnabled)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val persistMutex = remember { Mutex() }
     val selectPlaylistText = stringResource(R.string.alarm_select_playlist)
     val randomEnabledText = stringResource(R.string.alarm_random_enabled)

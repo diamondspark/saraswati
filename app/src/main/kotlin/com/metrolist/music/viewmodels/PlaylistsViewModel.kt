@@ -12,9 +12,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.music.constants.AddToPlaylistSortDescendingKey
 import com.metrolist.music.constants.AddToPlaylistSortTypeKey
+import com.metrolist.music.constants.LocalFilesEnabledKey
 import com.metrolist.music.constants.PlaylistSortType
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.extensions.toEnum
+import com.metrolist.music.saraswati.localmedia.LocalFiles
+import com.metrolist.music.saraswati.localmedia.localAccess
 import com.metrolist.music.utils.SyncUtils
 import com.metrolist.music.utils.dataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,14 +38,19 @@ constructor(
     database: MusicDatabase,
     private val syncUtils: SyncUtils,
 ) : ViewModel() {
+    // SARASWATI: fix wave P5a C2 follow-up — the add-to-playlist picker shows each target playlist's
+    // songCount, which must drop hidden local songs the same way every other songCount surface does.
     val allPlaylists =
         context.dataStore.data
             .map {
-                it[AddToPlaylistSortTypeKey].toEnum(PlaylistSortType.CREATE_DATE) to (it[AddToPlaylistSortDescendingKey]
-                    ?: true)
+                Triple(
+                    it[AddToPlaylistSortTypeKey].toEnum(PlaylistSortType.CREATE_DATE),
+                    it[AddToPlaylistSortDescendingKey] ?: true,
+                    LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)),
+                )
             }.distinctUntilChanged()
-            .flatMapLatest { (sortType, descending) ->
-                database.playlists(sortType, descending)
+            .flatMapLatest { (sortType, descending, localFilesEnabled) ->
+                database.playlists(sortType, descending, localFilesEnabled)
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // Suspend function that waits for sync to complete

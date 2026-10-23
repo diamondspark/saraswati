@@ -3,6 +3,8 @@
  * Licensed under GPL-3.0 | See git history for contributors
  */
 
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.metrolist.music.viewmodels
 
 import android.content.Context
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -50,18 +53,25 @@ constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val playlistId = savedStateHandle.get<String>("playlistId")!!
+
+    // SARASWATI: fix wave P5a C2 follow-up — the screen's header count/thumbnails read playlist.songCount via
+    // this flow; it must drop hidden local songs the same way playlistSongs below does, or the header leaks a
+    // count/thumbnail grid the song list itself hides.
+    private val localFilesEnabledFlow =
+        context.dataStore.data
+            .map { LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)) }
+            .distinctUntilChanged()
+
     val playlist =
-        database
-            .playlist(playlistId)
+        localFilesEnabledFlow
+            .flatMapLatest { localFilesEnabled -> database.playlist(playlistId, localFilesEnabled) }
             .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     private val _onlinePlaylist = MutableStateFlow<PlaylistItem?>(null)
     val onlinePlaylist: StateFlow<PlaylistItem?> = _onlinePlaylist
 
     // SARASWATI: fix wave P5a C2 — a song on this phone must leave this song list the moment the Local files
-    // switch goes off, and come back the moment it goes back on. This is the song list only: the screen's header
-    // count/thumbnails still read playlist.songCount/playlist.thumbnails, an unfiltered query — a known,
-    // already tracked follow-up, not fixed here.
+    // switch goes off, and come back the moment it goes back on.
     private data class PlaylistSongsPrefs(
         val sortType: PlaylistSongSortType,
         val sortDescending: Boolean,

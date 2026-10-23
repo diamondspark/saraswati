@@ -26,6 +26,7 @@ import android.media.AudioManager
 import android.media.audiofx.AudioEffect
 import com.metrolist.music.playback.audio.VolumeNormalizationAudioProcessor
 import com.metrolist.music.constants.ListenTogetherUsernameKey
+import com.metrolist.music.constants.LocalFilesEnabledKey
 import com.metrolist.music.saraswati.castrelay.CacheRelayAudioSource
 import com.metrolist.music.saraswati.castrelay.CastRelayController
 import com.metrolist.music.saraswati.castrelay.LocalRelayAudioSource
@@ -189,6 +190,7 @@ import com.metrolist.music.eq.EqualizerService
 import com.metrolist.music.eq.audio.CustomEqualizerAudioProcessor
 import com.metrolist.music.eq.data.EQProfileRepository
 import com.metrolist.music.extensions.SilentHandler
+import com.metrolist.music.extensions.filterLocalPlaylistSongs
 import com.metrolist.music.extensions.collect
 import com.metrolist.music.extensions.collectLatest
 import com.metrolist.music.extensions.currentMetadata
@@ -2493,7 +2495,9 @@ class MusicService :
                 return@launch
             }
 
-            val targetPlaylist = database.playlist(targetPlaylistId).first()
+            // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist below only reads
+            // targetPlaylist.id, never its songCount, so `true` is inert.
+            val targetPlaylist = database.playlist(targetPlaylistId, localFilesEnabled = true).first()
             if (targetPlaylist != null) {
                 val addToPlaylistPosition =
                     dataStore
@@ -4644,12 +4648,19 @@ class MusicService :
         val targetId = intent.getStringExtra(PlaylistWidgetReceiver.EXTRA_TARGET_ID).orEmpty()
         val targetTitle = intent.getStringExtra(PlaylistWidgetReceiver.EXTRA_TARGET_TITLE)
 
+        // SARASWATI: fix wave P5a C2 follow-up / Task B — both branches below were queuing
+        // playlistSongs for actual playback WITHOUT filterLocalPlaylistSongs: tapping a playlist
+        // widget tile could play a hidden local song's real media item while Local files is off.
+        val widgetQueueLocalFilesEnabled = com.metrolist.music.saraswati.localmedia.LocalFiles.enabled(
+            dataStore.data.first()[LocalFilesEnabledKey],
+            com.metrolist.music.saraswati.localmedia.localAccess(this),
+        )
         return when (targetType) {
             PlaylistWidgetReceiver.TARGET_TYPE_LOCAL -> {
                 if (targetId.isBlank()) return null
-                val songs = database.playlistSongs(targetId).first()
+                val songs = database.playlistSongs(targetId).first().filterLocalPlaylistSongs(widgetQueueLocalFilesEnabled)
                 if (songs.isEmpty()) return null
-                val playlistName = database.playlist(targetId).first()?.playlist?.name ?: targetTitle
+                val playlistName = database.playlist(targetId, widgetQueueLocalFilesEnabled).first()?.playlist?.name ?: targetTitle
                 ListQueue(
                     title = playlistName,
                     items = songs.map { it.song.toMediaItem() },
@@ -4658,8 +4669,9 @@ class MusicService :
 
             PlaylistWidgetReceiver.TARGET_TYPE_ONLINE -> {
                 if (targetId.isBlank()) return null
-                val cachedPlaylist = database.playlistByBrowseId(targetId).first()
+                val cachedPlaylist = database.playlistByBrowseId(targetId, widgetQueueLocalFilesEnabled).first()
                 val cachedSongs = cachedPlaylist?.let { database.playlistSongs(it.playlist.id).first() }.orEmpty()
+                    .filterLocalPlaylistSongs(widgetQueueLocalFilesEnabled)
                 if (cachedSongs.isNotEmpty()) {
                     ListQueue(
                         title = cachedPlaylist?.playlist?.name ?: targetTitle,
@@ -4735,9 +4747,19 @@ class MusicService :
         val randomSong = intent.getBooleanExtra(EXTRA_ALARM_RANDOM_SONG, false)
         scope.launch {
             try {
+                // SARASWATI: fix wave P5a C2 follow-up / Task B — playlistSongs below was queued for
+                // actual alarm playback WITHOUT filterLocalPlaylistSongs: a music alarm on a playlist
+                // could play a hidden local song's real media item while Local files is off.
+                val alarmLocalFilesEnabled =
+                    withContext(Dispatchers.IO) {
+                        com.metrolist.music.saraswati.localmedia.LocalFiles.enabled(
+                            dataStore.data.first()[LocalFilesEnabledKey],
+                            com.metrolist.music.saraswati.localmedia.localAccess(this@MusicService),
+                        )
+                    }
                 val playlistSongs =
                     withContext(Dispatchers.IO) {
-                        database.playlistSongs(playlistId).first()
+                        database.playlistSongs(playlistId).first().filterLocalPlaylistSongs(alarmLocalFilesEnabled)
                     }
                 if (playlistSongs.isEmpty()) {
                     if (alarmId.isNotBlank()) {
@@ -4756,7 +4778,7 @@ class MusicService :
                 val playlistName =
                     withContext(Dispatchers.IO) {
                         database
-                            .playlist(playlistId)
+                            .playlist(playlistId, alarmLocalFilesEnabled)
                             .first()
                             ?.playlist
                             ?.name

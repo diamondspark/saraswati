@@ -78,7 +78,9 @@ class WrappedManager(
                     )
                     databaseDao.insert(newPlaylist)
 
-                    val createdPlaylist = databaseDao.playlist(playlistId).first()
+                    // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist below only reads
+                    // createdPlaylist.id, never its songCount, so `true` is inert.
+                    val createdPlaylist = databaseDao.playlist(playlistId, localFilesEnabled = true).first()
                     if (createdPlaylist != null) {
                         val songIds = allSongs.map { it.id to null }
                         databaseDao.addSongsToPlaylist(createdPlaylist, songIds)

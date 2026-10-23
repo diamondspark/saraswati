@@ -1600,7 +1600,9 @@ class SyncUtils @Inject constructor(
                         database.clearPlaylist(playlistId)
                         metadataInserts.forEach(database::insert)
 
-                        val playlistEntity = database.playlistBlocking(playlistId)
+                        // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist below only reads
+                        // playlistEntity.id, never its songCount, so `true` is inert.
+                        val playlistEntity = database.playlistBlocking(playlistId, localFilesEnabled = true)
                         if (playlistEntity != null) {
                             database.addSongsToPlaylist(
                                 playlistEntity,

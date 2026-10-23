@@ -20,6 +20,9 @@ import com.metrolist.music.constants.StatPeriod
 import com.metrolist.music.constants.statToPeriod
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.PlaylistEntity
+import com.metrolist.music.saraswati.localmedia.LocalFiles
+import com.metrolist.music.saraswati.localmedia.localAccess
+import com.metrolist.music.constants.LocalFilesEnabledKey
 import com.metrolist.music.ui.screens.OptionStats
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.safeDataStoreEdit
@@ -208,29 +211,39 @@ constructor(
         }
     }
 
+    // SARASWATI: fix wave P5a C2 follow-up — weekly/monthly "most played" and recap playlists can
+    // contain local songs (mostPlayedSongs mixes local and remote), so their songCount/thumbnails
+    // must drop hidden local rows the same way every other songCount surface does.
+    private val localFilesEnabled =
+        context.dataStore.data
+            .map { LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)) }
+            .distinctUntilChanged()
+
     val weeklyMostPlaylist =
-        showMostStatsPlaylists.flatMapLatest { isEnabled ->
-            if (isEnabled) {
-                database.playlist(PlaylistEntity.WEEKLY_MOST_PLAYLIST_ID)
-            } else {
-                flowOf(null)
+        combine(showMostStatsPlaylists, localFilesEnabled) { isEnabled, enabled -> isEnabled to enabled }
+            .flatMapLatest { (isEnabled, enabled) ->
+                if (isEnabled) {
+                    database.playlist(PlaylistEntity.WEEKLY_MOST_PLAYLIST_ID, enabled)
+                } else {
+                    flowOf(null)
+                }
             }
-        }
             .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val monthlyMostPlaylist =
-        showMostStatsPlaylists.flatMapLatest { isEnabled ->
-            if (isEnabled) {
-                database.playlist(PlaylistEntity.MONTHLY_MOST_PLAYLIST_ID)
-            } else {
-                flowOf(null)
+        combine(showMostStatsPlaylists, localFilesEnabled) { isEnabled, enabled -> isEnabled to enabled }
+            .flatMapLatest { (isEnabled, enabled) ->
+                if (isEnabled) {
+                    database.playlist(PlaylistEntity.MONTHLY_MOST_PLAYLIST_ID, enabled)
+                } else {
+                    flowOf(null)
+                }
             }
-        }
             .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val recapPlaylists =
-        database
-            .playlistsByNameAsc()
+        localFilesEnabled
+            .flatMapLatest { enabled -> database.playlistsByNameAsc(enabled) }
             .map { playlists ->
                 playlists.filter { playlist ->
                     playlist.playlist.browseId != null &&
@@ -247,6 +260,9 @@ constructor(
                 val preferences = context.dataStore.data.first()
                 val hideVideoSongs = preferences[HideVideoSongsKey] ?: false
                 val shouldShowMostStatsPlaylists = preferences[ShowMostStatsPlaylistsKey] ?: true
+                // SARASWATI: fix wave P5a C2 follow-up — only used below to check existence/build the
+                // playlist row, never displayed, but kept consistent with the reactive flows above.
+                val localFilesEnabledNow = LocalFiles.enabled(preferences[LocalFilesEnabledKey], localAccess(context))
 
                 if (!shouldShowMostStatsPlaylists) {
                     clearMostPlaylists()
@@ -254,9 +270,9 @@ constructor(
                 }
 
                 val weeklyPlaylistExists =
-                    database.playlist(PlaylistEntity.WEEKLY_MOST_PLAYLIST_ID).first() != null
+                    database.playlist(PlaylistEntity.WEEKLY_MOST_PLAYLIST_ID, localFilesEnabledNow).first() != null
                 val monthlyPlaylistExists =
-                    database.playlist(PlaylistEntity.MONTHLY_MOST_PLAYLIST_ID).first() != null
+                    database.playlist(PlaylistEntity.MONTHLY_MOST_PLAYLIST_ID, localFilesEnabledNow).first() != null
 
                 val shouldSyncWeekly =
                     force || !weeklyPlaylistExists || isWeeklySyncDue(
@@ -365,7 +381,9 @@ constructor(
                     }
                 }.distinctBy { it.song.id }
 
-        val existingPlaylist = database.playlist(playlistId).first()?.playlist
+        // SARASWATI: fix wave P5a C2 follow-up — same as syncMostPlaylistsIfNeeded above; not displayed here.
+        val localFilesEnabledNow = LocalFiles.enabled(context.dataStore.data.first()[LocalFilesEnabledKey], localAccess(context))
+        val existingPlaylist = database.playlist(playlistId, localFilesEnabledNow).first()?.playlist
         val playlistEntity =
             existingPlaylist?.copy(
                 name = playlistName,
@@ -388,7 +406,7 @@ constructor(
 
         database.clearPlaylist(playlistId)
 
-        val fullPlaylist = database.playlist(playlistId).first()
+        val fullPlaylist = database.playlist(playlistId, localFilesEnabledNow).first()
         if (fullPlaylist != null) {
             database.addSongsToPlaylist(fullPlaylist, songs.map { it.id to null })
         }

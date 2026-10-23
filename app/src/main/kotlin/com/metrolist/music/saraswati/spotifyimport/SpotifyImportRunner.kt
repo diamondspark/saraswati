@@ -170,7 +170,9 @@ class MusicDatabaseSpotifyImportStore(
         songIds: List<String>,
     ): Int =
         runBlocking {
-            val playlist = database.playlist(playlistId).first() ?: return@runBlocking 0
+            // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist below only reads
+            // playlist.id, never its songCount, so `true` is inert.
+            val playlist = database.playlist(playlistId, localFilesEnabled = true).first() ?: return@runBlocking 0
             database.addSongsToPlaylist(playlist, songIds.map { it to null })
             songIds.size
         }

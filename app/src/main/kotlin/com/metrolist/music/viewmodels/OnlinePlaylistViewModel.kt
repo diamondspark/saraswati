@@ -58,7 +58,11 @@ class OnlinePlaylistViewModel @Inject constructor(
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore = _isLoadingMore.asStateFlow()
 
-    val dbPlaylist = database.playlistByBrowseId(playlistId)
+    // SARASWATI: fix wave P5a C2 follow-up — playlistByBrowseId needs a localFilesEnabled arg for its
+    // songCount subquery; OnlinePlaylistScreen only reads dbPlaylist.playlist (bookmarkedAt) below, never
+    // songCount/thumbnails — the screen's own song list/count come from the online playlist/playlistSongs
+    // state above — so `true` is inert.
+    val dbPlaylist = database.playlistByBrowseId(playlistId, localFilesEnabled = true)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     var continuation: String? = null

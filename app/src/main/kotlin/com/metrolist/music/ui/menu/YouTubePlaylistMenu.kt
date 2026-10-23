@@ -113,7 +113,10 @@ fun YouTubePlaylistMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-    val dbPlaylist by database.playlistByBrowseId(playlist.id).collectAsStateWithLifecycle(initialValue = null)
+    // SARASWATI: fix wave P5a C2 follow-up — playlistByBrowseId needs a localFilesEnabled arg for its
+    // songCount subquery; this menu only reads dbPlaylist.playlist below, never songCount/thumbnails,
+    // so `true` is inert.
+    val dbPlaylist by database.playlistByBrowseId(playlist.id, localFilesEnabled = true).collectAsStateWithLifecycle(initialValue = null)
     val isPinned by database.speedDialDao.isPinned(playlist.id).collectAsStateWithLifecycle(initialValue = false)
     val artistNameAliases = LocalArtistNameAliases.current
 
@@ -185,7 +188,9 @@ fun YouTubePlaylistMenu(
                         }
                         coroutineScope.launch(Dispatchers.IO) {
                             if (!isCurrentlySaved) {
-                                val playlistFull = database.playlistByBrowseId(playlist.id).first()
+                                // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist below only reads
+                                // playlistFull.id, never its songCount, so `true` is inert.
+                                val playlistFull = database.playlistByBrowseId(playlist.id, localFilesEnabled = true).first()
                                 if (playlistFull != null) {
                                     val songIds = songs
                                         .ifEmpty {

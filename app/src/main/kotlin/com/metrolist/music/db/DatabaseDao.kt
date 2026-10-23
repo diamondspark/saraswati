@@ -1115,57 +1115,89 @@ interface DatabaseDao {
     @Query("SELECT * FROM album_artist_map WHERE albumId = :albumId")
     fun albumArtistMaps(albumId: String): List<AlbumArtistMap>
 
-    @Transaction
-    @Query("SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY rowId")
-    fun playlistsByCreateDateAsc(): Flow<List<Playlist>>
-
+    // SARASWATI: fix wave P5a C2 follow-up — songCount joins song and excludes local rows unless
+    // localFilesEnabled, so a playlist's visible count/thumbnail grid matches its filtered song list.
     @Transaction
     @Query(
-        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount " +
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY rowId",
+    )
+    fun playlistsByCreateDateAsc(localFilesEnabled: Boolean): Flow<List<Playlist>>
+
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
+    @Transaction
+    @Query(
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
             "FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY rowId LIMIT :limit OFFSET :offset",
     )
-    suspend fun playlistsByCreateDateAsc(limit: Int, offset: Int): List<Playlist>
+    suspend fun playlistsByCreateDateAsc(limit: Int, offset: Int, localFilesEnabled: Boolean): List<Playlist>
 
     @Query("SELECT browseId FROM playlist WHERE bookmarkedAt IS NOT NULL AND browseId IS NOT NULL")
     suspend fun bookmarkedPlaylistBrowseIds(): List<String>
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
     @Query(
-        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY lastUpdateTime",
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY lastUpdateTime",
     )
-    fun playlistsByUpdatedDateAsc(): Flow<List<Playlist>>
+    fun playlistsByUpdatedDateAsc(localFilesEnabled: Boolean): Flow<List<Playlist>>
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
-    @Query("SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY name")
-    fun playlistsByNameAsc(): Flow<List<Playlist>>
+    @Query(
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY name",
+    )
+    fun playlistsByNameAsc(localFilesEnabled: Boolean): Flow<List<Playlist>>
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
-    @Query("SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY songCount")
-    fun playlistsBySongCountAsc(): Flow<List<Playlist>>
+    @Query(
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE bookmarkedAt IS NOT NULL ORDER BY songCount",
+    )
+    fun playlistsBySongCountAsc(localFilesEnabled: Boolean): Flow<List<Playlist>>
 
     fun playlists(
         sortType: PlaylistSortType,
         descending: Boolean,
+        localFilesEnabled: Boolean,
     ) = when (sortType) {
-        PlaylistSortType.CREATE_DATE -> playlistsByCreateDateAsc()
+        PlaylistSortType.CREATE_DATE -> playlistsByCreateDateAsc(localFilesEnabled)
         PlaylistSortType.NAME ->
-            playlistsByNameAsc().map { playlists ->
+            playlistsByNameAsc(localFilesEnabled).map { playlists ->
                 val collator = Collator.getInstance(Locale.getDefault())
                 collator.strength = Collator.PRIMARY
                 playlists.sortedWith(compareBy(collator) { it.playlist.name })
             }
 
-        PlaylistSortType.SONG_COUNT -> playlistsBySongCountAsc()
-        PlaylistSortType.LAST_UPDATED -> playlistsByUpdatedDateAsc()
+        PlaylistSortType.SONG_COUNT -> playlistsBySongCountAsc(localFilesEnabled)
+        PlaylistSortType.LAST_UPDATED -> playlistsByUpdatedDateAsc(localFilesEnabled)
     }.map { it.reversed(descending) }
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
-    @Query("SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE id = :playlistId")
-    fun playlist(playlistId: String): Flow<Playlist?>
+    @Query(
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE id = :playlistId",
+    )
+    fun playlist(playlistId: String, localFilesEnabled: Boolean): Flow<Playlist?>
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
-    @Query("SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE browseId = :browseId")
-    fun playlistByBrowseId(browseId: String): Flow<Playlist?>
+    @Query(
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE browseId = :browseId",
+    )
+    fun playlistByBrowseId(browseId: String, localFilesEnabled: Boolean): Flow<Playlist?>
 
     @Query("SELECT songId from playlist_song_map WHERE playlistId = :playlistId AND songId IN (:songIds)")
     suspend fun playlistDuplicates(
@@ -1262,12 +1294,14 @@ interface DatabaseDao {
     @Query("SELECT * FROM playlist_song_map WHERE playlistId = :playlistId ORDER BY position")
     fun playlistSongsBlocking(playlistId: String): List<PlaylistSong>
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
     @Query(
-        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) " +
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+                "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) " +
                 "AS songCount FROM playlist WHERE id = :playlistId"
     )
-    fun playlistBlocking(playlistId: String): Playlist?
+    fun playlistBlocking(playlistId: String, localFilesEnabled: Boolean): Playlist?
     @Transaction
     @Query("SELECT * FROM song WHERE isDownloaded = 1 AND (isEpisode = 0 OR isEpisode IS NULL) ORDER BY dateDownload")
     fun downloadedSongsByCreateDateAsc(): Flow<List<Song>>
@@ -1484,13 +1518,17 @@ interface DatabaseDao {
         previewSize: Int = Int.MAX_VALUE,
     ): Flow<List<Album>>
 
+    // SARASWATI: fix wave P5a C2 follow-up — see playlistsByCreateDateAsc(Boolean) above.
     @Transaction
     @Query(
-        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map WHERE playlistId = playlist.id) AS songCount FROM playlist WHERE name LIKE '%' || :query || '%' LIMIT :previewSize",
+        "SELECT *, (SELECT COUNT(*) FROM playlist_song_map JOIN song ON song.id = playlist_song_map.songId " +
+            "WHERE playlist_song_map.playlistId = playlist.id AND (:localFilesEnabled OR song.isLocal = 0)) AS songCount " +
+            "FROM playlist WHERE name LIKE '%' || :query || '%' LIMIT :previewSize",
     )
     fun searchPlaylists(
         query: String,
         previewSize: Int = Int.MAX_VALUE,
+        localFilesEnabled: Boolean,
     ): Flow<List<Playlist>>
 
     // Keep only the latest play per song in each section before Room hydrates song relations.

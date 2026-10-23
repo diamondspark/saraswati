@@ -260,7 +260,10 @@ fun CommunityPlaylistCard(
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         }
 
-    val dbPlaylist by database.playlistByBrowseId(item.playlist.id).collectAsStateWithLifecycle(initialValue = null)
+    // SARASWATI: fix wave P5a C2 follow-up — playlistByBrowseId now needs a localFilesEnabled arg for its
+    // songCount subquery; this card only reads `.playlist` (bookmarkedAt/toggleLike) below and never displays
+    // songCount/thumbnails from it, so `true` is inert and avoids a needless dataStore read.
+    val dbPlaylist by database.playlistByBrowseId(item.playlist.id, localFilesEnabled = true).collectAsStateWithLifecycle(initialValue = null)
     val isBookmarked = dbPlaylist?.playlist?.bookmarkedAt != null
 
     Card(
@@ -505,7 +508,9 @@ fun CommunityPlaylistCard(
                                         insert(playlistEntity)
                                         songMetadata.onEach { insert(it) }
                                         val songIds = songMetadata.map { it.id to it.setVideoId }
-                                        val createdPlaylist = database.playlistBlocking(playlistEntity.id)
+                                        // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist only reads
+                                        // createdPlaylist.id below, never its songCount, so `true` is inert.
+                                        val createdPlaylist = database.playlistBlocking(playlistEntity.id, localFilesEnabled = true)
                                         if (createdPlaylist != null) {
                                             addSongsToPlaylist(createdPlaylist, songIds)
                                         }

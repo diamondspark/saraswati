@@ -285,17 +285,29 @@ constructor(
         _searchQuery.value = query
     }
 
+    // SARASWATI: fix wave P5a C2 follow-up — the library playlist list shows each playlist's
+    // songCount/thumbnails, which must drop hidden local songs the same way every other songCount
+    // surface does.
+    private data class LibraryPlaylistsPrefs(
+        val sortType: PlaylistSortType,
+        val descending: Boolean,
+        val hideYoutubeShorts: Boolean,
+        val localFilesEnabled: Boolean,
+    )
+
     val allPlaylists =
         context.dataStore.data
             .map {
-                Triple(
-                    it[PlaylistSortTypeKey].toEnum(PlaylistSortType.CREATE_DATE),
-                    it[PlaylistSortDescendingKey] ?: true,
-                    it[HideYoutubeShortsKey] ?: false
+                LibraryPlaylistsPrefs(
+                    sortType = it[PlaylistSortTypeKey].toEnum(PlaylistSortType.CREATE_DATE),
+                    descending = it[PlaylistSortDescendingKey] ?: true,
+                    hideYoutubeShorts = it[HideYoutubeShortsKey] ?: false,
+                    localFilesEnabled = LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)),
                 )
             }.distinctUntilChanged()
-            .flatMapLatest { (sortType, descending, hideYoutubeShorts) ->
-                database.playlists(sortType, descending).map { it.filterYoutubeShorts(hideYoutubeShorts) }
+            .flatMapLatest { prefs ->
+                database.playlists(prefs.sortType, prefs.descending, prefs.localFilesEnabled)
+                    .map { it.filterYoutubeShorts(prefs.hideYoutubeShorts) }
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     fun sync() {
@@ -419,11 +431,16 @@ constructor(
                     .filterVideoSongs(prefs.hideVideoSongs)
             }
         }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    // SARASWATI: fix wave P5a C2 follow-up — this bookmarked-playlists tile shows each playlist's
+    // songCount/thumbnails, which must drop hidden local songs the same way every other songCount
+    // surface does.
     var playlists = context.dataStore.data
-        .map { it[HideYoutubeShortsKey] ?: false }
+        .map {
+            (it[HideYoutubeShortsKey] ?: false) to LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context))
+        }
         .distinctUntilChanged()
-        .flatMapLatest { hideYoutubeShorts ->
-            database.playlists(PlaylistSortType.CREATE_DATE, true).map { it.filterYoutubeShorts(hideYoutubeShorts) }
+        .flatMapLatest { (hideYoutubeShorts, localFilesEnabled) ->
+            database.playlists(PlaylistSortType.CREATE_DATE, true, localFilesEnabled).map { it.filterYoutubeShorts(hideYoutubeShorts) }
         }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     init {

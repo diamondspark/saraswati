@@ -97,7 +97,10 @@ fun PlaylistMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-    val dbPlaylist by database.playlist(playlist.id).collectAsStateWithLifecycle(initialValue = playlist)
+    // SARASWATI: fix wave P5a C2 follow-up — playlist() needs a localFilesEnabled arg for its songCount
+    // subquery; this menu only reads dbPlaylist.playlist (toggleLike/bookmarkedAt/browseId) below and never
+    // its songCount/thumbnails, so `true` is inert.
+    val dbPlaylist by database.playlist(playlist.id, localFilesEnabled = true).collectAsStateWithLifecycle(initialValue = playlist)
     var songs by remember {
         mutableStateOf(emptyList<Song>())
     }

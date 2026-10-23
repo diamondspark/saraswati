@@ -27,9 +27,13 @@ import coil3.request.crossfade
 import coil3.toBitmap
 import com.metrolist.music.MainActivity
 import com.metrolist.music.R
+import com.metrolist.music.constants.LocalFilesEnabledKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.di.ApplicationScope
+import com.metrolist.music.saraswati.localmedia.LocalFiles
+import com.metrolist.music.saraswati.localmedia.localAccess
+import com.metrolist.music.utils.dataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +42,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -194,63 +199,71 @@ class PlaylistWidgetManager @Inject constructor(
         appWidgetManager.partiallyUpdateAppWidget(widgetIds, views)
     }
 
-    @OptIn(FlowPreview::class)
+    // SARASWATI: fix wave P5a C2 follow-up — the widget's playlist tiles must drop a hidden local
+    // song's thumbnail/count the same way the in-app screens do, so re-run the query whenever the
+    // Local files switch flips rather than reading it once.
+    @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun observeQuickPickChanges() {
-        combine(
-            database.speedDialDao.getAll().map { items ->
-                items.map { item ->
-                    SpeedDialSnapshot(
-                        type = item.type,
-                        id = item.id,
-                        title = item.title,
-                        thumbnailUrl = item.thumbnailUrl,
+        context.dataStore.data
+            .map { LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)) }
+            .distinctUntilChanged()
+            .flatMapLatest { localFilesEnabled ->
+                combine(
+                    database.speedDialDao.getAll().map { items ->
+                        items.map { item ->
+                            SpeedDialSnapshot(
+                                type = item.type,
+                                id = item.id,
+                                title = item.title,
+                                thumbnailUrl = item.thumbnailUrl,
+                            )
+                        }
+                    },
+                    database.playlistsByCreateDateAsc(localFilesEnabled).map { playlists ->
+                        playlists.map { playlist ->
+                            PlaylistSnapshot(
+                                id = playlist.playlist.id,
+                                browseId = playlist.playlist.browseId,
+                                name = playlist.playlist.name,
+                                thumbnailUrl = playlist.thumbnails.firstOrNull(),
+                                isLocal = playlist.playlist.isLocal,
+                            )
+                        }
+                    },
+                    database.likedSongsByCreateDateAsc().map { songs ->
+                        songs.map { song ->
+                            SongSnapshot(
+                                id = song.id,
+                                thumbnailUrl = song.thumbnailUrl,
+                            )
+                        }
+                    },
+                    database.downloadedSongsByCreateDateAsc().map { songs ->
+                        songs.map { song ->
+                            SongSnapshot(
+                                id = song.id,
+                                thumbnailUrl = song.thumbnailUrl,
+                            )
+                        }
+                    },
+                    database.mostPlayedSongs(fromTimeStamp = LocalDateTime.of(1970, 1, 1, 0, 0), limit = 50, offset = 0, toTimeStamp = LocalDateTime.now()).map { songs ->
+                        songs.map { song ->
+                            SongSnapshot(
+                                id = song.id,
+                                thumbnailUrl = song.thumbnailUrl,
+                            )
+                        }
+                    },
+                ) { speedDial, playlists, likedSongs, downloadedSongs, topSongs ->
+                    QuickPickSnapshot(
+                        speedDial = speedDial,
+                        playlists = playlists,
+                        likedSongs = likedSongs,
+                        downloadedSongs = downloadedSongs,
+                        topSongs = topSongs,
                     )
                 }
-            },
-            database.playlistsByCreateDateAsc().map { playlists ->
-                playlists.map { playlist ->
-                    PlaylistSnapshot(
-                        id = playlist.playlist.id,
-                        browseId = playlist.playlist.browseId,
-                        name = playlist.playlist.name,
-                        thumbnailUrl = playlist.thumbnails.firstOrNull(),
-                        isLocal = playlist.playlist.isLocal,
-                    )
-                }
-            },
-            database.likedSongsByCreateDateAsc().map { songs ->
-                songs.map { song ->
-                    SongSnapshot(
-                        id = song.id,
-                        thumbnailUrl = song.thumbnailUrl,
-                    )
-                }
-            },
-            database.downloadedSongsByCreateDateAsc().map { songs ->
-                songs.map { song ->
-                    SongSnapshot(
-                        id = song.id,
-                        thumbnailUrl = song.thumbnailUrl,
-                    )
-                }
-            },
-            database.mostPlayedSongs(fromTimeStamp = LocalDateTime.of(1970, 1, 1, 0, 0), limit = 50, offset = 0, toTimeStamp = LocalDateTime.now()).map { songs ->
-                songs.map { song ->
-                    SongSnapshot(
-                        id = song.id,
-                        thumbnailUrl = song.thumbnailUrl,
-                    )
-                }
-            },
-        ) { speedDial, playlists, likedSongs, downloadedSongs, topSongs ->
-            QuickPickSnapshot(
-                speedDial = speedDial,
-                playlists = playlists,
-                likedSongs = likedSongs,
-                downloadedSongs = downloadedSongs,
-                topSongs = topSongs,
-            )
-        }
+            }
             .distinctUntilChanged()
             .debounce(500L)
             .onEach { refreshWidgetsFromLastState() }
@@ -392,7 +405,9 @@ class PlaylistWidgetManager @Inject constructor(
 
     private suspend fun buildQuickPicks(): List<QuickPick> = withContext(Dispatchers.IO) {
         val speedDialItemsDeferred = async { database.speedDialDao.getAll().first() }
-        val savedPlaylistsDeferred = async { database.playlistsByCreateDateAsc().first() }
+        // SARASWATI: fix wave P5a C2 follow-up — same leak as observeQuickPickChanges above.
+        val localFilesEnabled = LocalFiles.enabled(context.dataStore.data.first()[LocalFilesEnabledKey], localAccess(context))
+        val savedPlaylistsDeferred = async { database.playlistsByCreateDateAsc(localFilesEnabled).first() }
         val likedSongsDeferred = async { database.likedSongsByCreateDateAsc().first() }
         val downloadedSongsDeferred = async { database.downloadedSongsByCreateDateAsc().first() }
         val topSongsDeferred = async { database.mostPlayedSongs(fromTimeStamp = LocalDateTime.of(1970, 1, 1, 0, 0), limit = 50, offset = 0, toTimeStamp = LocalDateTime.now()).first() }

@@ -53,7 +53,11 @@ fun ImportPlaylistDialog(
                 database.query { insert(newPlaylist) }
 
                 coroutineScope.launch(Dispatchers.IO) {
-                    val playlist = database.playlist(newPlaylist.id).firstOrNull()
+                    // SARASWATI: fix wave P5a C2 follow-up — playlist() needs a localFilesEnabled arg for its
+                    // songCount subquery; this freshly created playlist has zero songs and the value is only
+                    // used below to add songs to it, so songCount is never displayed. `true` avoids a needless
+                    // dataStore read.
+                    val playlist = database.playlist(newPlaylist.id, localFilesEnabled = true).firstOrNull()
 
                     if (playlist != null) {
                         songIds = onGetSong()

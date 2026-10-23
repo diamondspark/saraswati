@@ -650,8 +650,10 @@ private fun OnlinePlaylistHeader(
                                 insert(playlistEntity)
                                 songMetadata.onEach { insert(it) }
                                 val songIds = songMetadata.map { it.id to it.setVideoId }
+                                // SARASWATI: fix wave P5a C2 follow-up — addSongsToPlaylist below only
+                                // reads createdPlaylist.id, never its songCount, so `true` is inert.
                                 val createdPlaylist =
-                                    database.playlistBlocking(playlistEntity.id)
+                                    database.playlistBlocking(playlistEntity.id, localFilesEnabled = true)
                                         ?: throw IllegalStateException("Failed to create playlist")
                                 database.addSongsToPlaylist(createdPlaylist, songIds)
                             }

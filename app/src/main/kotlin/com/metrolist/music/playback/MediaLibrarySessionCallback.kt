@@ -45,6 +45,7 @@ import com.metrolist.music.constants.SongSortType
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.PlaylistEntity
 import com.metrolist.music.db.entities.Song
+import com.metrolist.music.extensions.filterLocalPlaylistSongs
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.extensions.toggleRepeatMode
 import com.metrolist.music.models.toMediaMetadata
@@ -619,7 +620,13 @@ constructor(
             if (playlistRequest.limit == 0) {
                 emptyList()
             } else {
-                database.playlistsByCreateDateAsc(playlistRequest.limit, playlistRequest.offset)
+                // SARASWATI: fix wave P5a C2 follow-up — the car's playlist rows show playlist.songCount
+                // below, which must drop hidden local songs the same way every other songCount surface does.
+                val localFilesEnabled = com.metrolist.music.saraswati.localmedia.LocalFiles.enabled(
+                    context.dataStore.data.first()[com.metrolist.music.constants.LocalFilesEnabledKey],
+                    com.metrolist.music.saraswati.localmedia.localAccess(context),
+                )
+                database.playlistsByCreateDateAsc(playlistRequest.limit, playlistRequest.offset, localFilesEnabled)
             }
         return builtInItems + playlists.map { playlist ->
             browsableMediaItem(
@@ -1039,10 +1046,19 @@ constructor(
                         //Search if the voiceQuery is about a local playlist and play only the songs in that playlist
                         // SARASWATI: voice queries are matched to playlist names tolerantly ("road trip
                         // playlist" finds "Road Trip"); this used to need the exact name.
+                        // SARASWATI: fix wave P5a C2 follow-up / Task B — name matching itself only reads
+                        // playlist.name (`true` is inert there), but playlistSongs below was being queued
+                        // and played WITHOUT filterLocalPlaylistSongs: a voice search could queue a hidden
+                        // local song's actual media item (not just display it) while Local files is off.
                         val exactLocalPlaylist =
-                            VoiceSearchMatcher.findBestByName(searchQuery, database.playlistsByCreateDateAsc().first()) { it.playlist.name }
+                            VoiceSearchMatcher.findBestByName(searchQuery, database.playlistsByCreateDateAsc(localFilesEnabled = true).first()) { it.playlist.name }
                         if (exactLocalPlaylist != null) {
+                            val voiceSearchLocalFilesEnabled = com.metrolist.music.saraswati.localmedia.LocalFiles.enabled(
+                                context.dataStore.data.first()[com.metrolist.music.constants.LocalFilesEnabledKey],
+                                com.metrolist.music.saraswati.localmedia.localAccess(context),
+                            )
                             val playlistSongs = database.playlistSongs(exactLocalPlaylist.playlist.id).first()
+                                .filterLocalPlaylistSongs(voiceSearchLocalFilesEnabled)
                             if (playlistSongs.isNotEmpty()) {
                                 return@future MediaItemsWithStartPosition(
                                     playlistSongs.map { it.song.toMediaItem() },

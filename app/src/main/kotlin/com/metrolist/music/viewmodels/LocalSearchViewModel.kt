@@ -15,6 +15,9 @@ import com.metrolist.music.db.entities.Artist
 import com.metrolist.music.db.entities.LocalItem
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.Song
+import com.metrolist.music.constants.LocalFilesEnabledKey
+import com.metrolist.music.saraswati.localmedia.LocalFiles
+import com.metrolist.music.saraswati.localmedia.localAccess
 import com.metrolist.music.utils.dataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,14 +43,29 @@ constructor(
     val query = MutableStateFlow("")
     val filter = MutableStateFlow(LocalFilter.ALL)
 
+    private data class SearchPrefs(
+        val query: String,
+        val filter: LocalFilter,
+        val hideVideoSongs: Boolean,
+        val localFilesEnabled: Boolean,
+    )
+
+    // SARASWATI: fix wave P5a C2 follow-up — searchPlaylists' songCount/thumbnails must drop hidden
+    // local songs the same way every other songCount surface does.
+    private val localFilesEnabledFlow =
+        context.dataStore.data
+            .map { LocalFiles.enabled(it[LocalFilesEnabledKey], localAccess(context)) }
+            .distinctUntilChanged()
+
     val result =
         combine(
             query,
             filter,
-            context.dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged()
-        ) { query, filter, hideVideoSongs ->
-            Triple(query, filter, hideVideoSongs)
-        }.flatMapLatest { (query, filter, hideVideoSongs) ->
+            context.dataStore.data.map { it[HideVideoSongsKey] ?: false }.distinctUntilChanged(),
+            localFilesEnabledFlow,
+        ) { query, filter, hideVideoSongs, localFilesEnabled ->
+            SearchPrefs(query, filter, hideVideoSongs, localFilesEnabled)
+        }.flatMapLatest { (query, filter, hideVideoSongs, localFilesEnabled) ->
             if (query.isEmpty()) {
                 flowOf(LocalSearchResult("", filter, emptyMap()))
             } else {
@@ -57,7 +75,7 @@ constructor(
                             database.searchSongs(query, PREVIEW_SIZE),
                             database.searchAlbums(query, PREVIEW_SIZE),
                             database.searchArtists(query, PREVIEW_SIZE),
-                            database.searchPlaylists(query, PREVIEW_SIZE),
+                            database.searchPlaylists(query, PREVIEW_SIZE, localFilesEnabled),
                         ) { songs, albums, artists, playlists ->
                             val filteredSongs = if (hideVideoSongs) songs.filter { !it.song.isVideo } else songs
                             val localSongs = filteredSongs.map { it }
@@ -72,7 +90,7 @@ constructor(
                     }
                     LocalFilter.ALBUM -> database.searchAlbums(query)
                     LocalFilter.ARTIST -> database.searchArtists(query)
-                    LocalFilter.PLAYLIST -> database.searchPlaylists(query)
+                    LocalFilter.PLAYLIST -> database.searchPlaylists(query, localFilesEnabled = localFilesEnabled)
                 }.map { list ->
                     LocalSearchResult(
                         query = query,

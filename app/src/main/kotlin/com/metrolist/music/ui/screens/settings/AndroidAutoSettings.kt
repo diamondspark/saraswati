@@ -99,7 +99,11 @@ fun AndroidAutoSettings(
     val database = LocalDatabase.current
 
     val userPlaylists by remember {
-        database.playlistsByCreateDateAsc().map { list -> list.map { it.playlist } }
+        // SARASWATI: fix wave P5a C2 follow-up — playlistsByCreateDateAsc now needs a
+        // localFilesEnabled arg for its songCount subquery, but this screen only reads
+        // `.playlist` (id/name) below and drops songCount/thumbnails, so the value passed
+        // here is inert; `true` avoids a needless dataStore read.
+        database.playlistsByCreateDateAsc(localFilesEnabled = true).map { list -> list.map { it.playlist } }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val (sectionsRaw, onSectionsChange) = rememberPreference(
