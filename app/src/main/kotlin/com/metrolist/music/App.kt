@@ -37,6 +37,8 @@ import com.metrolist.music.saraswati.saral.SaralActive
 import com.metrolist.music.saraswati.security.OpenResult
 import com.metrolist.music.saraswati.security.SaraswatiVault
 import com.metrolist.music.saraswati.security.SecretScrubber
+import com.metrolist.music.saraswati.session.VisitorDataAge
+import com.metrolist.music.saraswati.session.VisitorSessionRefresher
 import com.metrolist.music.constants.*
 import com.metrolist.music.di.ApplicationScope
 import com.metrolist.music.extensions.toEnum
@@ -64,6 +66,7 @@ import java.io.IOException
 import java.net.Authenticator
 import java.net.PasswordAuthentication
 import java.net.Proxy
+import java.time.Instant
 import java.util.Locale
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -88,6 +91,13 @@ class App :
     // SARASWATI: Sangat push — tells the hub this phone's FCM token (a no-op outside the gms flavor).
     @Inject
     lateinit var sangatPushRegistrar: SangatPushRegistrar
+
+    // SARASWATI: stale-session fix — completes once the cookie observer has handled its first value.
+    private val cookieObserverReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    // SARASWATI: stale-session fix — replaces a visitorData YouTube's fast path would refuse (see VisitorDataAge).
+    @Inject
+    lateinit var visitorSessionRefresher: VisitorSessionRefresher
 
     override fun onCreate() {
         super.onCreate()
@@ -178,6 +188,7 @@ class App :
         }
 
         InnerTubeXPlayer.initialize(this)
+        InnerTubeXPlayer.installVisitorRefresher(visitorSessionRefresher) // SARASWATI: stale-session fix
 
         // SARASWATI: Phase 5 Task 11 — re-arm the nightly smart-download job (it is not persisted, so every process
         // start restores it) and stop any smart download a dead process left running. Off the startup path.
@@ -309,6 +320,17 @@ class App :
                                 reportException(e)
                             }
                         }
+                    // SARASWATI: stale-session fix — a stored id old enough for YouTube's fast path to refuse is
+                    // replaced now, in the background, not when the first song is slow.
+                    // It waits for the cookie observer's first value, so a signed-in phone is never mistaken for a
+                    // signed-out one by a cold-start race.
+                    // Its own coroutine, so this collector never waits on the cookie collector.
+                    if (VisitorDataAge.needsRefresh(YouTube.visitorData, Instant.now())) {
+                        applicationScope.launch {
+                            cookieObserverReady.await()
+                            visitorSessionRefresher.refreshAsync("app-start")
+                        }
+                    }
                 }
         }
 
@@ -357,6 +379,8 @@ class App :
                     } catch (e: Exception) {
                         Timber.e(e, "Could not parse cookie. Clearing existing cookie.")
                         forgetAccount(this@App)
+                    } finally {
+                        cookieObserverReady.complete(Unit) // SARASWATI: stale-session fix
                     }
                 }
         }

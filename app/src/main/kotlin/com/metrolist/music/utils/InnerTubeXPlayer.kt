@@ -6,6 +6,7 @@ import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.Thumbnail
 import com.metrolist.innertube.models.Thumbnails
 import com.metrolist.innertube.models.response.PlayerResponse
+import com.metrolist.innertubex.InnerTube as InnerTubeX
 import com.metrolist.innertubex.InnerTubeLogLevel
 import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.cipher.PlayerConfigRepository
@@ -27,6 +28,11 @@ import com.metrolist.music.constants.AudioQuality
 import com.metrolist.innertube.saraswati.LocalSongEgressException
 import com.metrolist.music.saraswati.SaraswatiFeatures
 import com.metrolist.music.saraswati.localmedia.LocalSongIds
+import com.metrolist.music.saraswati.session.ProbeOutcome
+import com.metrolist.music.saraswati.session.SessionChange
+import com.metrolist.music.saraswati.session.StreamSessionGuard
+import com.metrolist.music.saraswati.session.VisitorRefreshing
+import com.metrolist.music.saraswati.session.VisitorRejection
 import com.metrolist.music.utils.potoken.PoTokenGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -46,12 +52,65 @@ object InnerTubeXPlayer {
     @Volatile
     private var currentBundle: ExtractionBundle? = null
 
+    // SARASWATI: stale-session fix — set once by App; null (as in unit tests) means every extraction runs as upstream's.
+    @Volatile
+    private var sessionGuard: StreamSessionGuard? = null
+
     private val bundleMutex = Mutex()
     private val streamClientFailures = java.util.concurrent.ConcurrentHashMap<String, FailedStreamClients>()
 
     @Synchronized
     fun initialize(context: Context) {
         if (applicationContext == null) applicationContext = context.applicationContext
+    }
+
+    // SARASWATI: stale-session fix — turns on the self-healing visitorData path for every playerResponseForPlayback.
+    fun installVisitorRefresher(refresher: VisitorRefreshing) {
+        sessionGuard = StreamSessionGuard(refresher, currentVisitorData = { YouTube.visitorData })
+    }
+
+    // SARASWATI: stale-session fix — one fast-path (VISIONOS_0_1) request for [videoId] on a throwaway anonymous
+    // InnerTubeX session that holds only [visitorData]. The cookie never goes with it and the live session is not
+    // touched, so a candidate id (or the live id, passed explicitly) is tried without either. The throwaway shares the
+    // HTTP client and the cipher service, uses no PoToken (the fast path needs none), and is closed again here.
+    internal suspend fun probeFastPath(
+        videoId: String,
+        visitorData: String,
+    ): ProbeOutcome {
+        var throwaway: InnerTubeX? = null
+        return try {
+            val hints =
+                ContentHints(playbackClientOverrideId = StreamSessionGuard.FAST_PATH_CLIENT_ID)
+                    .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true)
+            val transport = YouTube.extractionTransport()
+            val session = transport.innerTube.createIsolatedSession(false).also { throwaway = it }
+            session.visitorData = visitorData
+            val remoteStore = RemotePlayerConfigStore(transport.httpClient, configRepository, logger)
+            val extractor =
+                InnerTubeExtractor(
+                    configParser =
+                        YtConfigParserImpl(transport.httpClient, session, remoteStore, logger)
+                            .withEmbeddedConfigFallback(),
+                    cipherService = bundle().cipherService,
+                    innerTube = session,
+                    tokenProvider = null,
+                    logger = logger,
+                )
+            extractor.extract(
+                videoId = videoId,
+                hints = hints,
+                excludedClients = emptySet(),
+                audioQuality = InnerTubeXAudioQuality.AUTO,
+                clientPlaybackNonce = generateClientPlaybackNonce(),
+            )
+            ProbeOutcome.ACCEPTED
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (VisitorRejection.isCandidateSignal(error)) ProbeOutcome.REJECTED else ProbeOutcome.INCONCLUSIVE
+        } finally {
+            throwaway?.close()
+        }
     }
 
     suspend fun prewarm() = bundle().extractor.prewarm()
@@ -79,20 +138,28 @@ object InnerTubeXPlayer {
                     allowBoundedRange = allowBoundedRange,
                 )
             val excludedClients = failedStreamClients(videoId)
-            val stream =
+            // SARASWATI: stale-session fix — the extraction runs through sessionGuard (stale-id refresh, fast-path
+            // probe, background refresh after a slow fallback); hints are the only thing it changes per call.
+            val extract: suspend (ContentHints) -> ExtractedStream = { callHints ->
                 requireNotNull(
                     bundle().extractor.extract(
                         videoId = videoId,
-                        hints = hints,
+                        hints = callHints,
                         excludedClients = excludedClients,
                         audioQuality = audioQuality.toInnerTubeX(connectivityManager),
                         clientPlaybackNonce = generateClientPlaybackNonce(),
                     ),
                 ) { "InnerTubeX returned no playable stream" }
+            }
+            val stream = sessionGuard?.resolve(videoId, hints, excludedClients, extract) ?: extract(hints)
             check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
             Result.success(stream.toPlaybackData())
         } catch (error: CancellationException) {
-            throw error
+            // SARASWATI: stale-session fix — a visitor-id change cancels requests on the live session. The guard has
+            // already retried once; if it still reaches here, hand the caller an ordinary failure (the player and
+            // the downloader both retry those) instead of a CancellationException on a loader thread. A real
+            // cancellation of the caller goes on as before.
+            if (SessionChange.isSessionChange(error)) Result.failure(java.io.IOException("InnerTube session changed", error)) else throw error
         } catch (error: StreamResolveException) {
             val cause = error.cause
             Result.failure(
