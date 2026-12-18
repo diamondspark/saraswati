@@ -1,22 +1,22 @@
 {
   "schema": 1,
   "channel": "beta",
-  "versionCode": 4179,
-  "versionName": "13.7.0-s4179",
+  "versionCode": 4276,
+  "versionName": "13.7.0-s4276",
   "apk": {
-    "url": "https://github.com/diamondspark/saraswati/releases/download/v4179/saraswati-v4179.apk",
-    "sha256": "4f149d311738dd6f15e78d0f9083e886e03431109694537fed22cc634f8fa307",
-    "size": 27024260
+    "url": "https://github.com/diamondspark/saraswati/releases/download/v4276/saraswati-v4276.apk",
+    "sha256": "628776963a068f8f313118658de40045db5cce2141a5fe0081e553e3eb9a6370",
+    "size": 27114333
   },
-  "urgent": true,
-  "notes": "Android Auto voice search: 'play <artist> songs' gave one song, or silently played the wrong song. Four fixes - search results no longer lost to a database race, an artist now plays its own catalog instead of a similar-artists mix, a radio mix missing its seed no longer collapses to one track, and the artist lookup is bounded so a weak signal falls back to songs already loaded instead of leaving the car silent.",
-  "publishedAt": "2026-10-25T08:12:15Z",
+  "urgent": false,
+  "notes": "Songs start quickly again. The app now renews its YouTube connection by itself, so you no longer need to log out and log in when songs take a long time to start. Also includes the latest playback improvements.",
+  "publishedAt": "2026-12-18T08:47:24Z",
   "updater": {
-    "versionCode": 4179,
+    "versionCode": 4276,
     "apk": {
-      "url": "https://github.com/diamondspark/saraswati/releases/download/v4179/saraswati-updater-v4179.apk",
-      "sha256": "5e569eaf45aad8baeef5f533856b004cb0f9ce2d7e409a3d6bb166794de953b7",
-      "size": 256152
+      "url": "https://github.com/diamondspark/saraswati/releases/download/v4276/saraswati-updater-v4276.apk",
+      "sha256": "6d10c1011c7e16a412f8476d78db29a573d3af426be37fbaefd99562cd3fd18f",
+      "size": 260248
     }
   }
 }
